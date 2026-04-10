@@ -8,6 +8,19 @@
       class="map-container"
     />
     
+    <!-- 展示模式切换 -->
+    <div class="mode-switcher">
+      <button
+        v-for="mode in displayModes"
+        :key="mode.value"
+        class="mode-btn"
+        :class="{ active: threeHook.currentMode.value === mode.value }"
+        @click="switchMode(mode.value)"
+      >
+        {{ mode.label }}
+      </button>
+    </div>
+    
     <!-- 信息弹窗 -->
     <transition name="popup">
       <div
@@ -153,7 +166,7 @@ VITE_AMAP_SECURITY_CODE=您的安全密钥</pre>
 <script setup lang="ts">
 import { onMounted, onUnmounted } from 'vue'
 import { useAMap } from '../composables/useAMap'
-import { useThreeScene } from '../composables/useThreeScene'
+import { useThreeScene, DisplayMode } from '../composables/useThreeScene'
 import { useDistrictStore } from '../composables/useDistrictStore'
 import { shanghaiDistricts } from '../data/shanghaiDistricts'
 
@@ -164,6 +177,28 @@ const store = useDistrictStore()
 
 let animationId = 0
 const MAP_CENTER: [number, number] = [121.47, 31.23]
+
+// 展示模式
+const displayModes: { value: DisplayMode, label: string }[] = [
+  { value: 'standard', label: '标准模式' },
+  { value: 'simple', label: '简洁标签' },
+  { value: 'heatmap', label: '热力图' },
+  { value: 'bubble', label: '气泡图' },
+  { value: 'icon', label: '图标模式' }
+]
+
+// 切换展示模式
+const switchMode = (mode: DisplayMode) => {
+  const scene = threeHook.getScene()
+  if (!scene) return
+  
+  // 使用专门的清理函数清除旧的街镇模型和资源
+  threeHook.clearDistrictMeshes()
+  
+  // 创建新的街镇模型
+  const meshes = threeHook.createDistrictMeshes(shanghaiDistricts, mode)
+  meshes.forEach(mesh => scene.add(mesh))
+}
 
 // 处理点击 - 只处理背景点击关闭弹窗
 const handleWrapperClick = (e: MouseEvent) => {
@@ -585,6 +620,48 @@ onUnmounted(() => {
   opacity: 0;
 }
 
+/* 模式切换器 */
+.mode-switcher {
+  position: absolute;
+  bottom: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  background: linear-gradient(135deg, rgba(0, 20, 40, 0.9) 0%, rgba(0, 40, 80, 0.85) 100%);
+  padding: 10px 15px;
+  border-radius: 30px;
+  border: 1px solid rgba(0, 212, 255, 0.3);
+  box-shadow: 0 5px 25px rgba(0, 0, 0, 0.5);
+  z-index: 500;
+}
+
+.mode-btn {
+  padding: 6px 14px;
+  border: 1px solid rgba(0, 212, 255, 0.3);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.3s;
+  white-space: nowrap;
+}
+
+.mode-btn:hover {
+  background: rgba(0, 212, 255, 0.2);
+  color: #fff;
+  border-color: rgba(0, 212, 255, 0.5);
+}
+
+.mode-btn.active {
+  background: linear-gradient(135deg, #00d4ff 0%, #0099cc 100%);
+  color: #fff;
+  border-color: #00d4ff;
+  box-shadow: 0 0 15px rgba(0, 212, 255, 0.4);
+  font-weight: bold;
+}
+
 /* 移动端适配 */
 @media screen and (max-width: 768px) {
   .map-error {
@@ -611,6 +688,18 @@ onUnmounted(() => {
   .error-actions {
     flex-direction: column;
     padding: 15px 20px;
+  }
+  
+  .mode-switcher {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: 90%;
+    bottom: 20px;
+  }
+  
+  .mode-btn {
+    font-size: 11px;
+    padding: 5px 10px;
   }
 }
 </style>

@@ -20,6 +20,38 @@
       <div class="subtitle">
         SHANGHAI DISTRICT DATA VISUALIZATION
       </div>
+      
+      <!-- 搜索功能 -->
+      <div class="search-container">
+        <input 
+          v-model="searchQuery" 
+          type="text" 
+          class="search-input" 
+          placeholder="🔍 搜索街镇名称..."
+          @input="handleSearch"
+          @focus="showDropdown = true"
+        >
+        <div
+          v-if="showDropdown && filteredDistricts.length > 0"
+          class="search-dropdown"
+        >
+          <div 
+            v-for="district in filteredDistricts" 
+            :key="district.code"
+            class="search-item"
+            @click="selectDistrict(district)"
+          >
+            <span class="district-name">{{ district.name }}</span>
+            <span class="district-gdp">GDP: {{ district.gdp }}亿</span>
+          </div>
+        </div>
+        <div
+          v-if="showDropdown && searchQuery && filteredDistricts.length === 0"
+          class="search-dropdown empty"
+        >
+          未找到匹配的街镇
+        </div>
+      </div>
     </div>
     
     <div class="header-right">
@@ -32,10 +64,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { shanghaiDistricts } from '../data/shanghaiDistricts'
+import { useDistrictStore } from '../composables/useDistrictStore'
+import type { District } from '../data/shanghaiDistricts'
+
+const store = useDistrictStore()
 
 const currentTime = ref('')
 const currentDate = ref('')
+const searchQuery = ref('')
+const showDropdown = ref(false)
 let timer: number
 
 const updateTime = () => {
@@ -49,13 +88,39 @@ const updateTime = () => {
   })
 }
 
+const filteredDistricts = computed(() => {
+  if (!searchQuery.value.trim()) return []
+  return shanghaiDistricts.filter(d => 
+    d.name.toLowerCase().includes(searchQuery.value.toLowerCase())
+  ).slice(0, 10)
+})
+
+const handleSearch = () => {
+  showDropdown.value = true
+}
+
+const selectDistrict = (district: District) => {
+  searchQuery.value = district.name
+  showDropdown.value = false
+  store.setSelectedDistrict(district)
+}
+
+const handleClickOutside = (e: MouseEvent) => {
+  const target = e.target as HTMLElement
+  if (!target.closest('.search-container')) {
+    showDropdown.value = false
+  }
+}
+
 onMounted(() => {
   updateTime()
   timer = window.setInterval(updateTime, 1000)
+  document.addEventListener('click', handleClickOutside)
 })
 
 onUnmounted(() => {
   clearInterval(timer)
+  document.removeEventListener('click', handleClickOutside)
 })
 </script>
 
@@ -210,6 +275,77 @@ onUnmounted(() => {
   .temp {
     font-size: 20px;
   }
+}
+
+/* 搜索功能样式 */
+.search-container {
+  position: relative;
+  margin-top: 8px;
+  z-index: 1000;
+}
+
+.search-input {
+  width: 280px;
+  padding: 8px 15px;
+  border: 1px solid rgba(0, 212, 255, 0.4);
+  border-radius: 20px;
+  background: rgba(0, 20, 40, 0.8);
+  color: #fff;
+  font-size: 13px;
+  outline: none;
+  transition: all 0.3s;
+}
+
+.search-input:focus {
+  border-color: #00d4ff;
+  box-shadow: 0 0 15px rgba(0, 212, 255, 0.3);
+  width: 320px;
+}
+
+.search-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 320px;
+  max-height: 300px;
+  overflow-y: auto;
+  margin-top: 5px;
+  background: rgba(0, 20, 40, 0.95);
+  border: 1px solid rgba(0, 212, 255, 0.4);
+  border-radius: 8px;
+  padding: 5px 0;
+}
+
+.search-dropdown.empty {
+  padding: 15px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 13px;
+}
+
+.search-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 15px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.search-item:hover {
+  background: rgba(0, 212, 255, 0.2);
+}
+
+.district-name {
+  color: #fff;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.district-gdp {
+  color: #00d4ff;
+  font-size: 11px;
 }
 
 /* 大屏适配 */

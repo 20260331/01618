@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { CSS2DRenderer, CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import type { District } from '../data/shanghaiDistricts'
+import { ref } from 'vue'
+
+export type DisplayMode = 'standard' | 'simple' | 'heatmap' | 'bubble' | 'icon'
 
 export interface CustomCoords {
   lngLatToCoord: (lnglat: [number, number]) => [number, number]
@@ -33,6 +36,8 @@ export function useThreeScene() {
   let customCoords: CustomCoords | null = null
   let districtMeshes: DistrictMeshData[] = []
   let onLabelClick: ((district: District) => void) | null = null
+  
+  const currentMode = ref<DisplayMode>('standard')
 
   // 初始化场景
   const initScene = (coords: CustomCoords): THREE.Scene => {
@@ -161,9 +166,295 @@ export function useThreeScene() {
     return group
   }
 
-  // 创建所有街镇模型
-  const createDistrictMeshes = (districts: District[]): THREE.Group[] => {
-    return districts.map(district => createDistrictMesh(district))
+  // 创建简洁模式标签
+  const createSimpleLabel = (district: District): THREE.Group => {
+    if (!customCoords) throw new Error('CustomCoords not initialized')
+    
+    const group = new THREE.Group()
+    const height = 100
+    const radius = 100
+
+    // 小圆圈标记
+    const circleGeometry = new THREE.CircleGeometry(radius, 16)
+    const color = new THREE.Color(district.color)
+    const circleMaterial = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide
+    })
+    const circle = new THREE.Mesh(circleGeometry, circleMaterial)
+    circle.position.z = 10
+    group.add(circle)
+
+    // 简洁标签 - 只显示名称缩写或短名
+    const labelDiv = document.createElement('div')
+    labelDiv.className = 'district-label simple-label'
+    const displayName = district.name.length > 4 ? district.name.slice(0, 4) : district.name
+    labelDiv.innerHTML = displayName
+    labelDiv.style.cssText = `
+      background: linear-gradient(135deg, rgba(0,20,40,0.85), rgba(0,40,80,0.75));
+      border: 1px solid ${district.color};
+      border-radius: 4px;
+      padding: 3px 6px;
+      color: #fff;
+      font-size: 10px;
+      font-weight: bold;
+      white-space: nowrap;
+      box-shadow: 0 0 8px ${district.color}40;
+      cursor: pointer;
+      pointer-events: auto;
+      user-select: none;
+    `
+    labelDiv.addEventListener('click', (e) => {
+      e.stopPropagation()
+      if (onLabelClick) onLabelClick(district)
+    })
+    
+    const label = new CSS2DObject(labelDiv)
+    label.name = 'label'
+    label.center.set(0.5, 0)
+    group.add(label)
+
+    districtMeshes.push({ district, group, height, radius })
+    return group
+  }
+
+  // 创建热力图模式
+  const createHeatmapMesh = (district: District): THREE.Group => {
+    if (!customCoords) throw new Error('CustomCoords not initialized')
+    
+    const group = new THREE.Group()
+    const maxGdp = 5000
+    const intensity = Math.min(district.gdp / maxGdp, 1)
+    
+    const height = 50 + intensity * 300
+    const radius = 400
+
+    // 颜色根据强度从蓝到红渐变
+    const hue = (1 - intensity) * 0.65  // 0.65是蓝色，0是红色
+    const color = new THREE.Color().setHSL(hue, 1, 0.5)
+    
+    const geometry = new THREE.CylinderGeometry(radius, radius, height, 24)
+    const material = new THREE.MeshPhongMaterial({
+      color,
+      transparent: true,
+      opacity: 0.6 + intensity * 0.3,
+      side: THREE.DoubleSide,
+      emissive: color,
+      emissiveIntensity: intensity * 0.5
+    })
+
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.rotation.x = Math.PI / 2
+    mesh.userData = { district }
+    group.add(mesh)
+
+    // 标签只在hover时显示（通过CSS控制）
+    const labelDiv = document.createElement('div')
+    labelDiv.className = 'district-label heatmap-label'
+    labelDiv.innerHTML = `<strong>${district.name}</strong><br/>GDP: ${district.gdp} 亿元`
+    labelDiv.style.cssText = `
+      background: rgba(0,0,0,0.9);
+      border: 1px solid ${color.getStyle()};
+      border-radius: 4px;
+      padding: 5px 8px;
+      color: #fff;
+      font-size: 9px;
+      white-space: nowrap;
+      cursor: pointer;
+      pointer-events: auto;
+      user-select: none;
+      opacity: 0;
+      transition: opacity 0.2s;
+    `
+    labelDiv.addEventListener('mouseenter', () => { labelDiv.style.opacity = '1' })
+    labelDiv.addEventListener('mouseleave', () => { labelDiv.style.opacity = '0' })
+    labelDiv.addEventListener('click', (e) => {
+      e.stopPropagation()
+      if (onLabelClick) onLabelClick(district)
+    })
+    
+    const label = new CSS2DObject(labelDiv)
+    label.name = 'label'
+    label.center.set(0.5, 0)
+    group.add(label)
+
+    districtMeshes.push({ district, group, height, radius })
+    return group
+  }
+
+  // 创建气泡模式
+  const createBubbleMesh = (district: District): THREE.Group => {
+    if (!customCoords) throw new Error('CustomCoords not initialized')
+    
+    const group = new THREE.Group()
+    
+    // 气泡大小根据人口
+    const bubbleSize = Math.sqrt(district.population / 10000) * 150 + 100
+    const height = bubbleSize
+    const radius = bubbleSize
+
+    const geometry = new THREE.SphereGeometry(bubbleSize, 16, 16)
+    const color = new THREE.Color(district.color)
+    const material = new THREE.MeshPhongMaterial({
+      color,
+      transparent: true,
+      opacity: 0.7,
+      side: THREE.DoubleSide,
+      emissive: color,
+      emissiveIntensity: 0.2
+    })
+
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.userData = { district }
+    group.add(mesh)
+
+    // 添加光环
+    const ringGeometry = new THREE.RingGeometry(bubbleSize * 0.3, bubbleSize * 1.3, 32)
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: district.color,
+      transparent: true,
+      opacity: 0.2,
+      side: THREE.DoubleSide
+    })
+    const ring = new THREE.Mesh(ringGeometry, ringMaterial)
+    ring.position.z = -bubbleSize * 0.5
+    group.add(ring)
+
+    // 简洁标签
+    const labelDiv = document.createElement('div')
+    labelDiv.className = 'district-label bubble-label'
+    labelDiv.innerHTML = `<span style="font-size:11px">${district.name.slice(0, 3)}</span>`
+    labelDiv.style.cssText = `
+      background: transparent;
+      color: #fff;
+      font-size: 10px;
+      font-weight: bold;
+      text-shadow: 0 0 6px rgba(0,0,0,0.8), 0 0 3px ${district.color};
+      cursor: pointer;
+      pointer-events: auto;
+      user-select: none;
+    `
+    labelDiv.addEventListener('click', (e) => {
+      e.stopPropagation()
+      if (onLabelClick) onLabelClick(district)
+    })
+    
+    const label = new CSS2DObject(labelDiv)
+    label.name = 'label'
+    label.center.set(0.5, 0.5)
+    group.add(label)
+
+    districtMeshes.push({ district, group, height, radius })
+    return group
+  }
+
+  // 创建图标模式
+  const createIconMarker = (district: District): THREE.Group => {
+    if (!customCoords) throw new Error('CustomCoords not initialized')
+    
+    const group = new THREE.Group()
+    const height = 200
+    const radius = 120
+
+    // 使用统一的小图标标记（菱形/准星形状）
+    const shape = new THREE.Shape()
+    shape.moveTo(0, radius)
+    shape.lineTo(radius * 0.7, 0)
+    shape.lineTo(0, -radius * 0.5)
+    shape.lineTo(-radius * 0.7, 0)
+    shape.lineTo(0, radius)
+
+    const iconGeometry = new THREE.ShapeGeometry(shape)
+    const color = new THREE.Color(district.color)
+    const iconMaterial = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide
+    })
+    const icon = new THREE.Mesh(iconGeometry, iconMaterial)
+    icon.position.z = 50
+    group.add(icon)
+
+    // 添加悬停显示名称标签 - 创建一个包裹层以增加悬停触发区域
+    const wrapperDiv = document.createElement('div')
+    wrapperDiv.style.cssText = `
+      position: relative;
+      pointer-events: auto;
+      padding: 30px;
+      margin: -30px;
+    `
+    
+    const labelDiv = document.createElement('div')
+    labelDiv.className = 'district-label icon-label'
+    labelDiv.innerHTML = district.name
+    labelDiv.style.cssText = `
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 100%;
+      background: linear-gradient(135deg, rgba(0,20,40,0.95), rgba(0,50,80,0.9));
+      border: 1px solid ${district.color};
+      border-radius: 4px;
+      padding: 4px 8px;
+      color: #fff;
+      font-size: 11px;
+      font-weight: bold;
+      white-space: nowrap;
+      box-shadow: 0 0 10px ${district.color}50;
+      cursor: pointer;
+      user-select: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      pointer-events: none;
+    `
+    wrapperDiv.appendChild(labelDiv)
+    
+    wrapperDiv.addEventListener('click', (e) => {
+      e.stopPropagation()
+      if (onLabelClick) onLabelClick(district)
+    })
+    
+    // 悬停事件绑定到包裹层
+    wrapperDiv.addEventListener('mouseenter', () => {
+      labelDiv.style.opacity = '1'
+      labelDiv.style.pointerEvents = 'auto'
+    })
+    wrapperDiv.addEventListener('mouseleave', () => {
+      labelDiv.style.opacity = '0'
+      labelDiv.style.pointerEvents = 'none'
+    })
+    
+    const label = new CSS2DObject(wrapperDiv)
+    label.name = 'label'
+    label.center.set(0.5, 1)
+    group.add(label)
+
+    icon.userData = { district }
+
+    districtMeshes.push({ district, group, height, radius })
+    return group
+  }
+
+  // 创建所有街镇模型 - 根据模式选择
+  const createDistrictMeshes = (districts: District[], mode: DisplayMode = 'standard'): THREE.Group[] => {
+    currentMode.value = mode
+    districtMeshes = []
+    
+    switch (mode) {
+      case 'simple':
+        return districts.map(district => createSimpleLabel(district))
+      case 'heatmap':
+        return districts.map(district => createHeatmapMesh(district))
+      case 'bubble':
+        return districts.map(district => createBubbleMesh(district))
+      case 'icon':
+        return districts.map(district => createIconMarker(district))
+      default:
+        return districts.map(district => createDistrictMesh(district))
+    }
   }
 
   // 创建粒子系统
@@ -308,6 +599,30 @@ export function useThreeScene() {
   // 获取场景
   const getScene = () => scene
 
+  // 清理所有街镇模型（用于切换模式）
+  const clearDistrictMeshes = () => {
+    if (!scene) return
+
+    // 从场景中移除并清理每个街镇的资源
+    for (const data of districtMeshes) {
+      data.group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.geometry) mesh.geometry.dispose()
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach(m => m.dispose())
+          } else {
+            mesh.material.dispose()
+          }
+        }
+      })
+      scene.remove(data.group)
+    }
+
+    // 清空数组
+    districtMeshes = []
+  }
+
   // 清理资源
   const dispose = () => {
     if (scene) {
@@ -340,6 +655,9 @@ export function useThreeScene() {
     updateParticles,
     renderFrame,
     getScene,
-    dispose
+    clearDistrictMeshes,
+    dispose,
+    currentMode,
+    districtMeshes
   }
 }
