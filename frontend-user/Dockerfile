@@ -6,8 +6,8 @@ WORKDIR /app
 # 复制依赖文件
 COPY package*.json ./
 
-# 安装依赖
-RUN npm ci --registry=https://registry.npmmirror.com
+# 安装依赖 - 使用npm install替代npm ci以解决lockfileVersion兼容性问题
+RUN npm install --registry=https://registry.npmmirror.com --legacy-peer-deps
 
 # 复制源代码
 COPY . .
