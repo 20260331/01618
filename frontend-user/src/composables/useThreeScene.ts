@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CSS2DRenderer, CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js'
 import type { District } from '../data/shanghaiDistricts'
+import type { DisplayMode } from './useDistrictStore'
 
 export interface CustomCoords {
   lngLatToCoord: (lnglat: [number, number]) => [number, number]
@@ -21,6 +22,7 @@ interface DistrictMeshData {
   group: THREE.Group
   height: number
   radius: number
+  originalScale: THREE.Vector3
 }
 
 export function useThreeScene() {
@@ -33,6 +35,8 @@ export function useThreeScene() {
   let customCoords: CustomCoords | null = null
   let districtMeshes: DistrictMeshData[] = []
   let onLabelClick: ((district: District) => void) | null = null
+  let hoveredDistrictCode: string | null = null
+  let selectedDistrictCode: string | null = null
 
   // 初始化场景
   const initScene = (coords: CustomCoords): THREE.Scene => {
@@ -70,6 +74,7 @@ export function useThreeScene() {
     if (!customCoords) throw new Error('CustomCoords not initialized')
     
     const group = new THREE.Group()
+    group.userData = { districtCode: district.code, district: district }
 
     // 根据 GDP 计算高度
     const height = (district.gdp / 100) * 800
@@ -91,15 +96,16 @@ export function useThreeScene() {
     })
 
     const mesh = new THREE.Mesh(geometry, material)
-    // 圆柱体默认是 Y 轴方向，需要旋转到 Z 轴方向
+    mesh.name = 'cylinder'
     mesh.rotation.x = Math.PI / 2
-    mesh.userData = { district }
+    mesh.userData = { districtCode: district.code, district: district }
     group.add(mesh)
 
     // 添加边框线
     const edgeGeometry = new THREE.EdgesGeometry(geometry)
     const edgeMaterial = new THREE.LineBasicMaterial({ color: 0x00d4ff, transparent: true, opacity: 0.6 })
     const edges = new THREE.LineSegments(edgeGeometry, edgeMaterial)
+    edges.name = 'edges'
     edges.rotation.x = Math.PI / 2
     group.add(edges)
 
@@ -130,6 +136,7 @@ export function useThreeScene() {
     // 创建 CSS2D 标签（与柱子绑定，永远同步）
     const labelDiv = document.createElement('div')
     labelDiv.className = 'district-label'
+    labelDiv.dataset.districtCode = district.code
     labelDiv.innerHTML = district.name
     labelDiv.style.cssText = `
       background: linear-gradient(135deg, rgba(0,20,40,0.9), rgba(0,60,100,0.8));
@@ -144,19 +151,32 @@ export function useThreeScene() {
       cursor: pointer;
       pointer-events: auto;
       user-select: none;
+      transition: all 0.3s ease;
     `
     labelDiv.addEventListener('click', (e) => {
       e.stopPropagation()
       if (onLabelClick) onLabelClick(district)
     })
+    labelDiv.addEventListener('mouseenter', () => {
+      setHoveredDistrict(district.code)
+    })
+    labelDiv.addEventListener('mouseleave', () => {
+      setHoveredDistrict(null)
+    })
     
     const label = new CSS2DObject(labelDiv)
     label.name = 'label'
-    label.center.set(0.5, 0)  // 标签底部中心对齐
+    label.center.set(0.5, 0)
     group.add(label)
 
     // 存储数据用于动态更新
-    districtMeshes.push({ district, group, height, radius })
+    districtMeshes.push({ 
+      district, 
+      group, 
+      height, 
+      radius,
+      originalScale: new THREE.Vector3(1, 1, 1)
+    })
 
     return group
   }
@@ -164,6 +184,191 @@ export function useThreeScene() {
   // 创建所有街镇模型
   const createDistrictMeshes = (districts: District[]): THREE.Group[] => {
     return districts.map(district => createDistrictMesh(district))
+  }
+
+  // 清除所有街镇模型
+  const clearDistrictMeshes = () => {
+    for (const data of districtMeshes) {
+      scene?.remove(data.group)
+      // 清理几何体和材质
+      data.group.traverse((child) => {
+        if (child instanceof THREE.Mesh) {
+          child.geometry.dispose()
+          if (Array.isArray(child.material)) {
+            child.material.forEach(m => m.dispose())
+          } else {
+            child.material.dispose()
+          }
+        }
+      })
+    }
+    districtMeshes = []
+  }
+
+  // 更新显示的街镇
+  const updateVisibleDistricts = (districts: District[], mode: DisplayMode) => {
+    // 清除现有模型
+    clearDistrictMeshes()
+    
+    // 创建新模型
+    const meshes = createDistrictMeshes(districts)
+    meshes.forEach(mesh => {
+      scene?.add(mesh)
+    })
+    
+    // 根据模式调整视觉效果
+    updateVisualEffects(mode)
+  }
+
+  // 更新视觉效果
+  const updateVisualEffects = (mode: DisplayMode) => {
+    for (const data of districtMeshes) {
+      const mesh = data.group.children.find(c => c.name === 'cylinder') as THREE.Mesh
+      const label = data.group.children.find(c => c.name === 'label') as CSS2DObject
+      
+      if (!mesh || !mesh.material) continue
+      
+      const material = mesh.material as THREE.MeshPhongMaterial
+      
+      switch (mode) {
+        case 'simplified':
+          // 简化模式：更高的透明度，更亮的发光
+          material.opacity = 0.9
+          material.emissiveIntensity = 0.4
+          if (label) {
+            const labelDiv = label.element as HTMLElement
+            labelDiv.style.fontSize = '13px'
+            labelDiv.style.padding = '8px 14px'
+          }
+          break
+        case 'cluster':
+          // 聚合模式：正常显示
+          material.opacity = 0.85
+          material.emissiveIntensity = 0.3
+          break
+        case 'list':
+          // 列表模式：降低柱子高度，突出标签
+          material.opacity = 0.6
+          material.emissiveIntensity = 0.2
+          break
+        default:
+          // 完整模式
+          material.opacity = 0.85
+          material.emissiveIntensity = 0.3
+      }
+    }
+  }
+
+  // 设置悬停状态
+  const setHoveredDistrict = (districtCode: string | null) => {
+    // 清除之前的悬停效果
+    if (hoveredDistrictCode && hoveredDistrictCode !== selectedDistrictCode) {
+      const prevData = districtMeshes.find(d => d.district.code === hoveredDistrictCode)
+      if (prevData) {
+        const mesh = prevData.group.children.find(c => c.name === 'cylinder') as THREE.Mesh
+        const edges = prevData.group.children.find(c => c.name === 'edges') as THREE.LineSegments
+        const label = prevData.group.children.find(c => c.name === 'label') as CSS2DObject
+        
+        if (mesh) {
+          mesh.scale.copy(prevData.originalScale)
+          const material = mesh.material as THREE.MeshPhongMaterial
+          material.emissiveIntensity = selectedDistrictCode === hoveredDistrictCode ? 0.6 : 0.3
+        }
+        if (edges) {
+          const edgeMaterial = edges.material as THREE.LineBasicMaterial
+          edgeMaterial.opacity = 0.6
+        }
+        if (label) {
+          const labelDiv = label.element as HTMLElement
+          labelDiv.style.transform = 'scale(1)'
+          labelDiv.style.zIndex = '1'
+        }
+      }
+    }
+    
+    hoveredDistrictCode = districtCode
+    
+    // 应用新的悬停效果
+    if (districtCode && districtCode !== selectedDistrictCode) {
+      const data = districtMeshes.find(d => d.district.code === districtCode)
+      if (data) {
+        const mesh = data.group.children.find(c => c.name === 'cylinder') as THREE.Mesh
+        const edges = data.group.children.find(c => c.name === 'edges') as THREE.LineSegments
+        const label = data.group.children.find(c => c.name === 'label') as CSS2DObject
+        
+        if (mesh) {
+          mesh.scale.setScalar(1.1)
+          const material = mesh.material as THREE.MeshPhongMaterial
+          material.emissiveIntensity = 0.5
+        }
+        if (edges) {
+          const edgeMaterial = edges.material as THREE.LineBasicMaterial
+          edgeMaterial.opacity = 1
+        }
+        if (label) {
+          const labelDiv = label.element as HTMLElement
+          labelDiv.style.transform = 'scale(1.1)'
+          labelDiv.style.zIndex = '100'
+        }
+      }
+    }
+  }
+
+  // 设置选中状态
+  const setSelectedDistrict = (districtCode: string | null) => {
+    // 清除之前的选中效果
+    if (selectedDistrictCode) {
+      const prevData = districtMeshes.find(d => d.district.code === selectedDistrictCode)
+      if (prevData) {
+        const mesh = prevData.group.children.find(c => c.name === 'cylinder') as THREE.Mesh
+        const edges = prevData.group.children.find(c => c.name === 'edges') as THREE.LineSegments
+        const label = prevData.group.children.find(c => c.name === 'label') as CSS2DObject
+        
+        if (mesh) {
+          mesh.scale.copy(prevData.originalScale)
+          const material = mesh.material as THREE.MeshPhongMaterial
+          material.emissiveIntensity = 0.3
+        }
+        if (edges) {
+          const edgeMaterial = edges.material as THREE.LineBasicMaterial
+          edgeMaterial.color.setHex(0x00d4ff)
+          edgeMaterial.opacity = 0.6
+        }
+        if (label) {
+          const labelDiv = label.element as HTMLElement
+          labelDiv.style.borderColor = prevData.district.color
+          labelDiv.style.boxShadow = `0 0 15px ${prevData.district.color}60`
+        }
+      }
+    }
+    
+    selectedDistrictCode = districtCode
+    
+    // 应用新的选中效果
+    if (districtCode) {
+      const data = districtMeshes.find(d => d.district.code === districtCode)
+      if (data) {
+        const mesh = data.group.children.find(c => c.name === 'cylinder') as THREE.Mesh
+        const edges = data.group.children.find(c => c.name === 'edges') as THREE.LineSegments
+        const label = data.group.children.find(c => c.name === 'label') as CSS2DObject
+        
+        if (mesh) {
+          mesh.scale.setScalar(1.15)
+          const material = mesh.material as THREE.MeshPhongMaterial
+          material.emissiveIntensity = 0.6
+        }
+        if (edges) {
+          const edgeMaterial = edges.material as THREE.LineBasicMaterial
+          edgeMaterial.color.setHex(0xffffff)
+          edgeMaterial.opacity = 1
+        }
+        if (label) {
+          const labelDiv = label.element as HTMLElement
+          labelDiv.style.borderColor = '#ffffff'
+          labelDiv.style.boxShadow = '0 0 25px rgba(255, 255, 255, 0.5)'
+        }
+      }
+    }
   }
 
   // 创建粒子系统
@@ -216,7 +421,6 @@ export function useThreeScene() {
       positions[i * 3 + 2] += 10
       if (positions[i * 3 + 2] > 6000) {
         positions[i * 3 + 2] = 500
-        // 重新随机位置
         positions[i * 3] = center[0] + (Math.random() - 0.5) * range
         positions[i * 3 + 1] = center[1] + (Math.random() - 0.5) * range
       }
@@ -336,6 +540,10 @@ export function useThreeScene() {
     setLabelClickHandler,
     createDistrictMesh,
     createDistrictMeshes,
+    clearDistrictMeshes,
+    updateVisibleDistricts,
+    setHoveredDistrict,
+    setSelectedDistrict,
     createParticles,
     updateParticles,
     renderFrame,

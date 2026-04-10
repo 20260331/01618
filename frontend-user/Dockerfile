@@ -6,8 +6,8 @@ WORKDIR /app
 # 复制依赖文件
 COPY package*.json ./
 
-# 安装依赖
-RUN npm ci --registry=https://registry.npmmirror.com
+# 安装依赖（使用 npm install 替代 npm ci，更灵活）
+RUN npm install --registry=https://registry.npmmirror.com
 
 # 复制源代码
 COPY . .
