@@ -151,7 +151,7 @@ VITE_AMAP_SECURITY_CODE=您的安全密钥</pre>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { useAMap } from '../composables/useAMap'
 import { useThreeScene } from '../composables/useThreeScene'
 import { useDistrictStore } from '../composables/useDistrictStore'
@@ -164,6 +164,38 @@ const store = useDistrictStore()
 
 let animationId = 0
 const MAP_CENTER: [number, number] = [121.47, 31.23]
+
+// ============ 修复：添加 displayMode 变化监听 ============
+watch(
+  () => store.displayMode.value,
+  (newMode: string) => {
+    console.log('🔄 Display mode changed to:', newMode)
+    switch (newMode) {
+      case 'column':
+        threeHook.switchToColumnMode()
+        break
+      case 'scatter':
+        threeHook.switchToScatterMode()
+        break
+      case 'simple':
+        threeHook.switchToSimpleMode()
+        break
+    }
+  }
+)
+
+// ============ 修复：搜索高亮定位监听 ============
+watch(
+  () => store.highlightedDistrict.value,
+  (district: any) => {
+    console.log('🔍 Highlight district:', district)
+    if (district) {
+      threeHook.highlightDistrict(district)
+    } else {
+      threeHook.clearHighlight()
+    }
+  }
+)
 
 // 处理点击 - 只处理背景点击关闭弹窗
 const handleWrapperClick = (e: MouseEvent) => {
@@ -241,6 +273,8 @@ onMounted(async () => {
       threeHook.renderFrame(MAP_CENTER)
     }
   })
+
+
 
   // 自动旋转
   let rotation = -15

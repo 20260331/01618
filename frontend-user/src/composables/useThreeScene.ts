@@ -277,6 +277,109 @@ export function useThreeScene() {
     onLabelClick = handler
   }
 
+  // 切换到柱图模式
+  const switchToColumnMode = () => {
+    if (!scene) return
+    for (const data of districtMeshes) {
+      data.group.visible = true
+      data.group.children.forEach(child => {
+        if (child.type === 'Mesh' || child.type === 'LineSegments') {
+          child.visible = true
+        } else if (child.name === 'label') {
+          child.visible = true
+        }
+      })
+    }
+    // 隐藏粒子（除了背景粒子）
+    if (particles) {
+      particles.visible = true
+    }
+  }
+
+  // 切换到散点图模式
+  const switchToScatterMode = () => {
+    if (!scene) return
+    for (const data of districtMeshes) {
+      data.group.children.forEach(child => {
+        if (child.name !== 'label') {
+          child.visible = false
+        }
+      })
+    }
+    // 确保粒子可见
+    if (particles) {
+      particles.visible = true
+    }
+  }
+
+  // 切换到精简模式
+  const switchToSimpleMode = () => {
+    if (!scene) return
+    for (const data of districtMeshes) {
+      data.group.children.forEach(child => {
+        if (child.type === 'Mesh' || child.type === 'LineSegments') {
+          child.visible = false
+        } else if (child.name === 'label') {
+          child.visible = true
+        }
+      })
+    }
+    // 隐藏背景粒子
+    if (particles) {
+      particles.visible = false
+    }
+  }
+
+  // 高亮指定街镇
+  const highlightDistrict = (district: District) => {
+    if (!scene) return
+    for (const data of districtMeshes) {
+      if (data.district.code === district.code) {
+        // 高亮匹配的街镇
+        data.group.children.forEach(child => {
+          if (child instanceof THREE.Mesh && child.material) {
+            const material = child.material as THREE.MeshPhongMaterial
+            if (material.emissiveIntensity !== undefined) {
+              material.emissiveIntensity = 0.8
+              material.opacity = 1
+            }
+          }
+        })
+        // 让高亮街镇显示在最前
+        data.group.renderOrder = 1000
+      } else {
+        // 其他街镇变暗
+        data.group.children.forEach(child => {
+          if (child instanceof THREE.Mesh && child.material) {
+            const material = child.material as THREE.MeshPhongMaterial
+            if (material.emissiveIntensity !== undefined) {
+              material.emissiveIntensity = 0.15
+              material.opacity = 0.4
+            }
+          }
+        })
+        data.group.renderOrder = 0
+      }
+    }
+  }
+
+  // 清除所有高亮
+  const clearHighlight = () => {
+    if (!scene) return
+    for (const data of districtMeshes) {
+      data.group.children.forEach(child => {
+        if (child instanceof THREE.Mesh && child.material) {
+          const material = child.material as THREE.MeshPhongMaterial
+          if (material.emissiveIntensity !== undefined) {
+            material.emissiveIntensity = 0.3
+            material.opacity = 0.85
+          }
+        }
+      })
+      data.group.renderOrder = 0
+    }
+  }
+
   // 渲染帧
   const renderFrame = (center: [number, number]) => {
     if (!renderer || !scene || !camera || !customCoords) return
@@ -338,6 +441,11 @@ export function useThreeScene() {
     createDistrictMeshes,
     createParticles,
     updateParticles,
+    switchToColumnMode,
+    switchToScatterMode,
+    switchToSimpleMode,
+    highlightDistrict,
+    clearHighlight,
     renderFrame,
     getScene,
     dispose

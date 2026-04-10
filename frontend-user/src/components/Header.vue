@@ -20,9 +20,53 @@
       <div class="subtitle">
         SHANGHAI DISTRICT DATA VISUALIZATION
       </div>
+      
+      <!-- 搜索功能 -->
+      <div class="search-container">
+        <div class="search-box">
+          <input 
+            v-model="searchInput"
+            type="text"
+            class="search-input"
+            placeholder="🔍 搜索街镇名称..."
+            @input="handleSearchInput"
+            @focus="showSuggestions = true"
+            @keydown.enter="handleEnter"
+          />
+          <transition name="fade">
+            <div 
+              v-if="showSuggestions && store.searchSuggestions.value.length > 0"
+              class="search-suggestions"
+            >
+              <div 
+                v-for="district in store.searchSuggestions.value" 
+                :key="district.code"
+                class="suggestion-item"
+                @click="selectDistrict(district)"
+              >
+                <span class="district-name">{{ district.name }}</span>
+                <span class="district-code">{{ district.code }}</span>
+              </div>
+            </div>
+          </transition>
+        </div>
+      </div>
     </div>
     
     <div class="header-right">
+      <!-- 展示模式切换 -->
+      <div class="mode-switcher">
+        <button 
+          v-for="mode in displayModes" 
+          :key="mode.value"
+          class="mode-btn"
+          :class="{ active: store.displayMode.value === mode.value }"
+          @click="store.setDisplayMode(mode.value as any)"
+        >
+          {{ mode.icon }} {{ mode.label }}
+        </button>
+      </div>
+      
       <div class="weather">
         <span class="temp">18°C</span>
         <span class="desc">晴</span>
@@ -32,11 +76,23 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { useDistrictStore } from '../composables/useDistrictStore'
+import type { District } from '../data/shanghaiDistricts'
+
+const store = useDistrictStore()
 
 const currentTime = ref('')
 const currentDate = ref('')
+const searchInput = ref('')
+const showSuggestions = ref(false)
 let timer: number
+
+const displayModes = [
+  { label: '3D柱图', value: 'column', icon: '🏛️' },
+  { label: '散点图', value: 'scatter', icon: '•' },
+  { label: '精简', value: 'simple', icon: '○' }
+]
 
 const updateTime = () => {
   const now = new Date()
@@ -49,14 +105,48 @@ const updateTime = () => {
   })
 }
 
+const handleSearchInput = () => {
+  store.setSearchKeyword(searchInput.value)
+}
+
+const selectDistrict = (district: District) => {
+  searchInput.value = district.name
+  store.searchAndLocate(district)
+  showSuggestions.value = false
+}
+
+const handleEnter = () => {
+  if (store.searchSuggestions.value.length > 0) {
+    selectDistrict(store.searchSuggestions.value[0])
+  }
+}
+
 onMounted(() => {
   updateTime()
   timer = window.setInterval(updateTime, 1000)
+  
+  // 点击外部关闭建议
+  document.addEventListener('click', handleClickOutside)
 })
 
 onUnmounted(() => {
   clearInterval(timer)
+  document.removeEventListener('click', handleClickOutside)
 })
+
+const handleClickOutside = (e: MouseEvent) => {
+  const target = e.target as HTMLElement
+  if (!target.closest('.search-container')) {
+    showSuggestions.value = false
+  }
+}
+
+// 同步搜索输入
+watch(() => store.searchKeyword.value, (val) => {
+  if (!searchInput.value) {
+    searchInput.value = val
+  }
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -170,6 +260,138 @@ onUnmounted(() => {
 @keyframes pulse {
   0%, 100% { opacity: 1; box-shadow: 0 0 5px #00d4ff; }
   50% { opacity: 0.5; box-shadow: 0 0 15px #00d4ff; }
+}
+
+/* 搜索功能样式 */
+.search-container {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin-top: 8px;
+  z-index: 1000;
+}
+
+.search-box {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+}
+
+.search-input {
+  width: 100%;
+  padding: 8px 15px;
+  font-size: 13px;
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(0, 30, 60, 0.8) 0%, rgba(0, 50, 100, 0.6) 100%);
+  border: 1px solid rgba(0, 212, 255, 0.4);
+  border-radius: 20px;
+  outline: none;
+  backdrop-filter: blur(10px);
+  transition: all 0.3s ease;
+}
+
+.search-input::placeholder {
+  color: rgba(255, 255, 255, 0.6);
+}
+
+.search-input:focus {
+  border-color: #00d4ff;
+  box-shadow: 0 0 15px rgba(0, 212, 255, 0.4);
+  background: linear-gradient(135deg, rgba(0, 40, 80, 0.9) 0%, rgba(0, 60, 120, 0.7) 100%);
+}
+
+.search-suggestions {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  right: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  background: linear-gradient(135deg, rgba(0, 30, 60, 0.95) 0%, rgba(0, 50, 100, 0.9) 100%);
+  border: 1px solid rgba(0, 212, 255, 0.5);
+  border-radius: 8px;
+  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(15px);
+}
+
+.suggestion-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 15px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-bottom: 1px solid rgba(0, 212, 255, 0.1);
+}
+
+.suggestion-item:last-child {
+  border-bottom: none;
+}
+
+.suggestion-item:hover {
+  background: rgba(0, 212, 255, 0.2);
+  padding-left: 20px;
+}
+
+.district-name {
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.district-code {
+  color: rgba(0, 212, 255, 0.7);
+  font-size: 12px;
+}
+
+/* 模式切换按钮样式 */
+.mode-switcher {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.8);
+  background: rgba(0, 40, 80, 0.6);
+  border: 1px solid rgba(0, 212, 255, 0.3);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.3s ease;
+  white-space: nowrap;
+}
+
+.mode-btn:hover {
+  background: rgba(0, 80, 140, 0.6);
+  border-color: rgba(0, 212, 255, 0.6);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+
+.mode-btn.active {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(0, 150, 200, 0.8) 0%, rgba(0, 100, 180, 0.7) 100%);
+  border-color: #00d4ff;
+  box-shadow: 0 0 10px rgba(0, 212, 255, 0.4);
+  font-weight: 500;
+}
+
+/* 过渡动画 */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+  transform: translateY(-10px);
 }
 
 /* 平板适配 */
