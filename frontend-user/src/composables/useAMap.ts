@@ -108,7 +108,7 @@ export function useAMap() {
 
   /** 配置安全密钥 */
   const setupSecurity = (): void => {
-    ;(window as unknown as Record<string, unknown>)._AMapSecurityConfig = {
+    (window as unknown as Record<string, unknown>)._AMapSecurityConfig = {
       securityJsCode: AMAP_SECURITY_CODE
     }
   }

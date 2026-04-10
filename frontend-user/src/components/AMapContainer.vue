@@ -8,6 +8,9 @@
       class="map-container"
     />
     
+    <!-- 地图控制面板 -->
+    <MapControls />
+    
     <!-- 信息弹窗 -->
     <transition name="popup">
       <div
@@ -151,11 +154,11 @@ VITE_AMAP_SECURITY_CODE=您的安全密钥</pre>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { onMounted, onUnmounted, watch } from 'vue'
 import { useAMap } from '../composables/useAMap'
 import { useThreeScene } from '../composables/useThreeScene'
 import { useDistrictStore } from '../composables/useDistrictStore'
-import { shanghaiDistricts } from '../data/shanghaiDistricts'
+import MapControls from './MapControls.vue'
 
 // 使用 composables
 const mapHook = useAMap()
@@ -171,26 +174,53 @@ const handleWrapperClick = (e: MouseEvent) => {
   if ((e.target as HTMLElement).closest('.info-popup')) return
   if ((e.target as HTMLElement).closest('.popup-content')) return
   if ((e.target as HTMLElement).closest('.map-error')) return
+  if ((e.target as HTMLElement).closest('.map-controls')) return
   
   // 检查是否点击了标注
   const markerEl = (e.target as HTMLElement).closest('[data-district-code]')
   if (markerEl) {
     const code = markerEl.getAttribute('data-district-code')
     if (code) {
-      const district = shanghaiDistricts.find(d => d.code === code)
+      // 通过代码查找并选中
+      const districts = store.filteredDistricts.value
+      const district = districts.find(d => d.code === code)
       if (district) {
         store.setSelectedDistrict(district)
         return
       }
     }
   }
-  
-  // 点击地图空白区域，不做任何操作
 }
 
 // 重新加载
 const retryLoad = () => {
   window.location.reload()
+}
+
+// 监听选中街镇变化，更新3D高亮效果
+watch(() => store.selectedDistrict.value, (newDistrict) => {
+  if (newDistrict) {
+    threeHook.setSelectedDistrict(newDistrict.code)
+  } else {
+    threeHook.setSelectedDistrict(null)
+  }
+})
+
+// 监听展示模式变化，更新显示的街镇
+watch(() => store.displayMode.value, () => {
+  updateVisibleDistricts()
+})
+
+// 监听筛选后的街镇列表变化
+watch(() => store.filteredDistricts.value, () => {
+  updateVisibleDistricts()
+}, { deep: true })
+
+// 更新可见街镇
+const updateVisibleDistricts = () => {
+  const districts = store.filteredDistricts.value
+  const mode = store.displayMode.value
+  threeHook.updateVisibleDistricts(districts, mode)
 }
 
 // 初始化
@@ -217,8 +247,9 @@ onMounted(async () => {
     store.setSelectedDistrict(district)
   })
 
-  // 创建街镇 3D 模型
-  const meshes = threeHook.createDistrictMeshes(shanghaiDistricts)
+  // 创建街镇 3D 模型（使用筛选后的数据）
+  const districts = store.filteredDistricts.value
+  const meshes = threeHook.createDistrictMeshes(districts)
   meshes.forEach(mesh => scene.add(mesh))
 
   // 创建粒子特效
